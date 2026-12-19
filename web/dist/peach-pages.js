@@ -2,7 +2,7 @@
 (function() {
 	try {
 		var e = typeof globalThis < "u" ? globalThis : typeof window < "u" ? window : typeof global < "u" ? global : typeof self < "u" ? self : {}, t = new e.Error().stack;
-		t && (e._sentryDebugIds = e._sentryDebugIds || {}, e._sentryDebugIds[t] = "d221038a-2c72-4611-a4fe-727038e159d0", e._sentryDebugIdIdentifier = "sentry-dbid-d221038a-2c72-4611-a4fe-727038e159d0");
+		t && (e._sentryDebugIds = e._sentryDebugIds || {}, e._sentryDebugIds[t] = "5056a609-0d38-43ca-9bea-48ddb45dd23a", e._sentryDebugIdIdentifier = "sentry-dbid-5056a609-0d38-43ca-9bea-48ddb45dd23a");
 	} catch {}
 })();
 var e = Object.create, t = Object.defineProperty, n = Object.getOwnPropertyDescriptor, r = Object.getOwnPropertyNames, i = Object.getPrototypeOf, a = Object.prototype.hasOwnProperty, o = (e, t, n) => () => {
@@ -2036,14 +2036,31 @@ var We = "peach.settings.v1", Ge = {
 	},
 	externalPlayback: {
 		androidChooser: "System app chooser",
+		copiedLocalPath: "Copied",
+		copyLocalPath: "Copy",
+		editMountMapping: "Edit mapping",
 		externalPlayer: "External player",
+		localMountCardUnconfigured: "Set the local mount directory for \"{{library}}\" first",
+		localMountHint: "Opens directly from this Mac's mounted directory without relaying through the server. Mappings are saved per browser.",
+		localMountInvalid: "Enter an absolute directory path starting with /, without .. segments.",
+		localMountPath: "Local mount path",
+		localMountPlayer: "{{player}} (Local mount)",
+		localMountPreview: "Resolved path: {{path}}",
+		localMountRequired: "Set the local mount directory for this library first.",
+		localMountRootLabel: "Local mount directory for \"{{library}}\"",
+		localMountUnavailable: "This video can't be opened from a local mount. Use network playback instead.",
 		m3uPlaylist: "M3U playlist",
+		openDetailsToConfigure: "Configure",
 		openInPlayer: "Open in external player",
+		quickPlayMount: "Play in {{player}} (Local mount)",
 		redetect: "Detect players again",
+		saveMountMapping: "Save mapping",
 		schemeHint: "If nothing opens, the player isn't installed on this device; copy the URL into another player. The link is valid for 6 hours.",
+		serverMountHint: "Server mount directory: {{path}}",
 		streamUrl: "Stream URL",
 		streamUrlHint: "The link is valid for 6 hours. The playing device must be able to reach this Peach address.",
-		streamUrlVr: "Stream URL / VR"
+		streamUrlVr: "Stream URL / VR",
+		useServerMount: "Use server path"
 	},
 	feedCover: {
 		coverAction: "{{action}}: {{code}} cover",
@@ -10895,14 +10912,31 @@ var We = "peach.settings.v1", Ge = {
 	},
 	externalPlayback: {
 		androidChooser: "系统选择播放器",
+		copiedLocalPath: "已复制",
+		copyLocalPath: "复制",
+		editMountMapping: "修改映射",
 		externalPlayer: "外部播放器",
+		localMountCardUnconfigured: "请先配置「{{library}}」的本机挂载目录",
+		localMountHint: "直接通过本机挂载盘打开，不经服务端转发；按当前浏览器分别保存映射。",
+		localMountInvalid: "请输入以 / 开头的本机绝对目录路径，且不能包含 ..。",
+		localMountPath: "本机挂载路径",
+		localMountPlayer: "{{player}}（本机挂载盘）",
+		localMountPreview: "拼接路径：{{path}}",
+		localMountRequired: "请先配置这个目录的本机挂载路径。",
+		localMountRootLabel: "「{{library}}」的本机挂载目录",
+		localMountUnavailable: "这条视频不支持本机挂载盘直读，请改用网络播放。",
 		m3uPlaylist: "M3U 播放列表",
+		openDetailsToConfigure: "去配置",
 		openInPlayer: "使用外部播放器打开",
+		quickPlayMount: "用 {{player}}（本机挂载盘）播放",
 		redetect: "重新检测播放器",
+		saveMountMapping: "保存映射",
 		schemeHint: "没有反应说明这台设备没装该播放器，可复制地址改用其他播放器；链接 6 小时内有效。",
+		serverMountHint: "服务端挂载目录：{{path}}",
 		streamUrl: "网络播放地址",
 		streamUrlHint: "链接 6 小时内有效，播放设备需要能访问当前 Peach 地址。",
-		streamUrlVr: "网络播放地址 / VR"
+		streamUrlVr: "网络播放地址 / VR",
+		useServerMount: "沿用服务端路径"
 	},
 	feedCover: {
 		coverAction: "{{action}} {{code}} 的封面",
@@ -63329,4 +63363,4 @@ Rt(), bR();
 var SR = document.getElementById("peach-page"), CR = SR ? xR[SR.dataset.page ?? ""] : void 0;
 SR && CR && (0, qt.createRoot)(SR).render(/* @__PURE__ */ (0, G.jsx)(X8, { children: /* @__PURE__ */ (0, G.jsx)(CR, { data: { ...SR.dataset } }) }));
 
-//# debugId=d221038a-2c72-4611-a4fe-727038e159d0
+//# debugId=5056a609-0d38-43ca-9bea-48ddb45dd23a
