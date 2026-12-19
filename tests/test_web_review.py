@@ -1027,11 +1027,7 @@ class ReviewQueueTests(unittest.TestCase):
                          "adr-0018-empty-field-single-community-source")
 
     def test_auto_apply_takes_a_local_nfo_value_and_lets_it_win_the_chain(self):
-        """NFO 的番号已经和文件名对过，是补空证据；和在线来源写法不一时它排在链首。
-
-        英文机翻对日文原题这道题此前每次都摆到人面前（ADR-0029 已经判过一次同样的
-        事），而链上 `local_nfo` 本来就在 r18dev 前面——让它说话就不必再问人。
-        """
+        """NFO 的番号已经和文件名对过，无官方时可补空；与官方来源写法不一时官方排在链首（ADR-0193）。"""
         self._asset(90, "ABW-358", "ABW-358.mp4")
         self._asset(91, "ABW-359", "ABW-359.mp4")
         self.write_metadata_rows([
@@ -1055,11 +1051,11 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertEqual(title, "涼森れむ流 HOW TO SEX！！")
         self.assertEqual(owner_of(owners, "catalog_title"), "auto:local_nfo")
         self.assertEqual(json.loads(notes["ABW"])["rule"], "adr-0029-empty-field-local-nfo")
-        self.assertEqual(chained, "涼森れむ流")
+        self.assertEqual(chained, "涼森れむスタイル")
         # 被压下的说法要留痕：事后得答得出当时还有哪个值、为什么没选它。
-        self.assertEqual(json.loads(notes["ABX"])["rule"], "adr-0038-chain-local_nfo")
+        self.assertEqual(json.loads(notes["ABX"])["rule"], "adr-0038-chain-r18dev")
         self.assertEqual(json.loads(notes["ABX"])["overruled"],
-                         [{"source": "r18dev", "value": "涼森れむスタイル"}])
+                         [{"source": "local_nfo", "value": "涼森れむ流"}])
         self.assertEqual(self.queue_keys("metadata_fields"), [])
 
     def test_the_chain_settles_a_disagreement_between_two_official_sources(self):
@@ -2068,7 +2064,7 @@ class ReviewQueueTests(unittest.TestCase):
             self.assertEqual(result["asset_revisions"], {
                 "199": {"before": expected, "after": expected + 1}})
 
-    def test_fc2_local_nfo_cast_is_the_initial_value_with_remote_difference_pending(self):
+    def test_fc2_priority_performer_source_wins_over_local_nfo(self):
         code = 'FC2-PPV-4927200'
         self._asset(201, code, code + '.mp4')
         self.write_metadata_rows([{
@@ -2084,8 +2080,8 @@ class ReviewQueueTests(unittest.TestCase):
             names = [row[0] for row in connection.execute(
                 "SELECT e.canonical_name FROM asset_entity ae JOIN entity e ON e.id=ae.entity_id "
                 "WHERE ae.asset_id=201 AND ae.role='performer'")]
-        self.assertEqual(names, ['桐谷まつり'])
-        self.assertEqual(self.queue_keys('metadata_fields'), [code + ':performers'])
+        self.assertEqual(names, ['川北すずね'])
+        self.assertEqual(self.queue_keys('metadata_fields'), [])
 
     def test_the_card_says_who_owns_the_value_it_is_asking_about(self):
         self._asset(100, "III-9", "III-9.mp4")
@@ -2477,12 +2473,16 @@ class ReviewQueueTests(unittest.TestCase):
         finally:
             con.close()
 
-    def test_official_candidate_in_the_row_keeps_it_for_review(self):
+    def test_higher_official_candidate_in_the_row_settles_automatically(self):
         self._owned(520, "OFF-003", auto_owner("r18dev"))
-        key = self._challenge("OFF-003", candidates=[
+        self._challenge("OFF-003", candidates=[
             {"source": "javdb", "value": "社区写法", "requires_review": True},
             {"source": "dmm", "value": "另一官方写法", "requires_review": True}])
-        self.assertEqual(self.queue_keys("metadata_fields"), [key])
+        self.assertEqual(self.queue_keys("metadata_fields"), [])
+        self.assertEqual(self._auto()["applied"], 1)
+        with contextlib.closing(sqlite3.connect(self.db_path)) as con:
+            self.assertEqual(con.execute("SELECT studio FROM asset WHERE id=520").fetchone()[0],
+                             "另一官方写法")
 
     def test_fields_without_owner_tracking_are_untouched(self):
         self._asset(530, "OFF-004", "OFF-004.mp4")

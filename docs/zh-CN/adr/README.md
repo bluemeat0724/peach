@@ -137,7 +137,7 @@ ADR 是历史记录：合入后正文保持原样，后来的变化由新的 ADR
 | [0034](0034-lone-community-source-fills-and-javdb-settles.md) | 只有一家社区来源也补空，社区来源不一时取 javdb | 已采纳 | 只有一家社区来源也可以补空字段，社区来源取值不一致时取 javdb 的值。 | 修订 0030 |
 | [0035](0035-javbus-is-a-fallback-and-official-replaces.md) | javbus 只当备选来源，官方来源单独说话时直接替换现值 | 已采纳 | 番号对不上的候选整条丢弃，javbus 只作备选，只剩官方来源时直接替换账本现值。 | 修订 0033 |
 | [0037](0037-import-performer-profile-and-normalize-nfo-tags.md) | 新导入补人物资料并规范 NFO 标签 | 已采纳 | 新导入时补人物资料，NFO 标签经同一套词表规范化。 | — |
-| [0038](0038-field-priority-chain-settles-dissent.md) | 分歧按字段优先级链自动结算，复核只留身份类问题 | 已采纳 | 字段分歧按来源优先级链自动取值，复核只留需要人判断身份的问题。 | — |
+| [0038](0038-field-priority-chain-settles-dissent.md) | 分歧按字段优先级链自动结算，复核只留身份类问题 | 已采纳 | 字段分歧按来源优先级链自动取值，复核只留需要人判断身份的问题。 | 被 0193 修订 |
 | [0052](0052-entity-results-land-when-evidence-is-sufficient.md) | 实体层证据充分即落库 | 已采纳 | 代码判据确定、能按来源整批撤回的实体结论直接写入账本，不经候选。 | 修订 0040；被 0122 修订 |
 | [0079](0079-stale-decisions-rejudge-and-fc2-descriptive-names-auto-reject.md) | 过期决定交自动落库重判，FC2 描述性称呼自动否决 | 已采纳 | 过期的复核决定交给自动写入重新判断，FC2 的描述性称呼自动否决。 | 修订 0018；被 0082、0086 修订 |
 | [0082](0082-collected-genres-union-tags-and-narrow-folder-identity.md) | 生词收录后按并集补标签，人批准标签只增不删，目录名窄兜底认番号 | 已采纳 | 新标签词收录后按并集补上标签，人批准过的标签只增不删，文件名认不出番号时可用目录名。 | 修订 0018、0079 |
@@ -145,10 +145,11 @@ ADR 是历史记录：合入后正文保持原样，后来的变化由新的 ADR
 | [0108](0108-nfo-verification-and-reviewed-overwrites.md) | 本地 NFO 核查与覆盖复核 | 已采纳 | 本地 NFO 也要按来源链在线核查，补空直接写，覆盖已有值要复核。 | 被 0139 修订 |
 | [0126](0126-upgrade-effective-repairs.md) | 升级时自动处理存量资料与派生缓存 | 已采纳 | 升级后启动时先备份、迁移账本，再自动处理存量资料与派生缓存。 | — |
 | [0138](0138-user-triggered-ledger-backup-and-restore.md) | 用户可触发的账本备份与恢复 | 已采纳 | 用户可以手动备份账本，并在没有其他任务运行时从备份恢复。 | — |
-| [0139](0139-verification-differences-settle-by-rule.md) | 核查差异按确定判据结算，复核页只留要人判的 | 已采纳 | 核查差异按一套确定判据决定保留、合并、覆盖或交人，复核页只列要人判断的。 | 修订 0108 |
+| [0139](0139-verification-differences-settle-by-rule.md) | 核查差异按确定判据结算，复核页只留要人判的 | 已采纳 | 核查差异按一套确定判据决定保留、合并、覆盖或交人，复核页只列要人判断的。 | 修订 0108；被 0193 修订 |
 | [0141](0141-review-page-reverts-settlement-writes.md) | 复核页逐条列出并撤回核查结算的自动写入 | 已采纳 | 复核页逐条列出核查结算自动写入的内容，可以勾选后预览并撤回。 | — |
 | [0154](0154-upgrade-repair-item-state.md) | 升级补修逐片状态进状态表，延后与退避重派 | 已采纳 | 升级补修按每部作品记录状态，失败的延后并退避重派。 | — |
 | [0165](0165-item-edits-are-user-owned.md) | 编辑资料写下的值归用户，自动写入只补不覆盖 | 已采纳 | 用户在「编辑资料」里写下的值归用户所有，自动写入只补空不覆盖。 | — |
+| [0193](0193-official-sources-lead-local-nfo-and-settle-by-chain.md) | 全局默认以官方来源优先于本地 NFO，核查分歧按链首自动结算 | 已采纳 | 官方来源在优先级链上高于 `local_nfo`，核查差异按官方链首自动覆盖全部字段并支持整批撤回。 | 修订 0038、0139 |
 
 ### 来源与刮削
 

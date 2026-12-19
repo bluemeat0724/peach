@@ -113,10 +113,10 @@ FALLBACK_SOURCES = ("javbus",)
 #: 要给它排一个位置（ADR-0029 起它就是补空证据），名字只能有一份。
 LOCAL_NFO_SOURCE = "local_nfo"
 
-#: 字段优先级链的层级，数字越小越先被采信（ADR-0038）。用户自己整理的 NFO 在最前，
-#: 其次是发行方自己那页，再次是逐条核对过的 javdb，然后是其余社区站，最后是兜底。
+#: 字段优先级链的层级，数字越小越先被采信（ADR-0038、ADR-0193）。发行方自己那页在最前，
+#: 其次是本机已有的 NFO，再次是逐条核对过的 javdb，然后是其余社区站，最后是兜底。
 #: 未登记的来源排在所有已知来源之后：它不构成证据，但也不该把整条链判成无解。
-CHAIN_LOCAL_NFO, CHAIN_OFFICIAL, CHAIN_PREFERRED = 0, 1, 2
+CHAIN_OFFICIAL, CHAIN_LOCAL_NFO, CHAIN_PREFERRED = 0, 1, 2
 CHAIN_COMMUNITY, CHAIN_FALLBACK, CHAIN_UNKNOWN = 3, 4, 5
 
 #: 稀疏例外：某个字段上把几家来源提到链首，顺序就是这里写的顺序（对应 amane 的
@@ -175,8 +175,6 @@ def chain_rank(field: str, source: str, *, code: str | None = None) -> tuple[int
     保证同分时顺序是确定的——不确定的顺序会让同一批候选在两次运行里落不同的值。
     """
     name = str(source or "").strip()
-    if name == LOCAL_NFO_SOURCE:
-        return (-2, 0, name)
     if field == "tags" and preferred_tag_source(code):
         if name == preferred_tag_source(code):
             return (-1, 0, name)
@@ -250,8 +248,6 @@ FIELD_SOURCE_ORDER = {
 def field_rank(field: str, source: str, *, code: str | None = None) -> int:
     """这家来源在这个字段的顺序表里排第几，从 1 起；表里没有的排在末尾之后。"""
     order = FIELD_SOURCE_ORDER[field]
-    if field == "tags" and preferred_tag_source(code) and source == LOCAL_NFO_SOURCE:
-        return -1
     if field == "tags" and source == preferred_tag_source(code):
         return 0
     try:

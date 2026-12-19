@@ -18,8 +18,9 @@ PRESTIGE_SKU_MISSES = 1
 #: 文件名番号判据放宽后（如 TMA 的 `T28-612`），账本里还没番号、按现行规则认得出的影片撤掉处理检查点重新处理。
 #: 3：CDRP 的两位序号和 S2MBD 的数字厂牌段（#788、#789）。
 FILENAME_CODES = 3
-#: 核查差异按确定判据结算（ADR-0139）。判据改了就加一，升级时对存量候选再结算一遍。
-VERIFICATION_SETTLEMENT = 1
+#: 核查差异按确定判据结算（ADR-0139、ADR-0193）。判据改了就加一，升级时对存量候选再结算一遍。
+#: 2：官方来源优先于本地 NFO，链首自动覆盖含演员/厂牌/系列在内的全部核查差异（ADR-0193）。
+VERIFICATION_SETTLEMENT = 2
 # 旧队列保持撤下状态；新规则单独记录已取得的 SAR 测量。
 DISPLAY_DIMENSIONS = 'display-dimensions-1'
 DISPLAY_DIMENSIONS_SAR = 'display-dimensions-2'
