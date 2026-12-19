@@ -557,7 +557,7 @@ body[data-density="dense"] .peach-react :is([data-media-trash-mark], [data-media
   transition: opacity .15s;
 }
 .peach-react [data-media-seek] { inset: 50% auto auto 50%; transform: translate(-50%, -50%); }
-.peach-react [data-media-later] { right: 12px; bottom: 12px; }
+.peach-react [data-media-later] { right: 12px; bottom: 12px; gap: 8px; }
 .peach-react :is([data-longhover] [data-media-seek], [data-media-card]:is(:hover, :has(:focus-visible)) [data-media-later]) { opacity: 1; }
 .peach-react :is([data-media-later], [data-media-seek]) button {
   position: relative;
@@ -582,6 +582,7 @@ body[data-density="dense"] .peach-react :is([data-media-trash-mark], [data-media
 /* 稍后看是卡片悬浮动作，取紧凑档。 */
 .peach-react [data-media-later] button { width: 36px; height: 36px; padding: 0; }
 .peach-react [data-media-later] svg { width: 18px; height: 18px; }
+.peach-react [data-media-later] [data-mount-play] img { width: 20px; height: 20px; object-fit: contain; display: block; }
 .peach-react [data-media-later] button[aria-pressed="true"] { background: var(--color-text-primary); color: var(--color-background-secondary-default); }
 
 /* ── 元信息区 ── */
@@ -673,7 +674,9 @@ body[data-density="dense"] .peach-react :is([data-media-trash-mark], [data-media
     padding: 0;
   }
   .peach-react [data-media-seek] svg { width: 20px; height: 20px; }
+  .peach-react [data-media-later] { gap: 6px; }
   .peach-react [data-media-preview], .peach-react [data-media-later] button { width: 30px; height: 30px; }
+  .peach-react [data-media-later] [data-mount-play] img { width: 16px; height: 16px; }
   .peach-react [data-longhover] [data-media-later] { top: 6px; right: 6px; bottom: auto; }
 }
 /* 窄卡片优先给标题和署名留空间；头像仍可悬停展开。 */

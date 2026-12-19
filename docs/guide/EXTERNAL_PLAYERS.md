@@ -1,4 +1,4 @@
-<!-- translated-from: docs/zh-CN/guide/EXTERNAL_PLAYERS.md sha256:14dba9c089e9 -->
+<!-- translated-from: docs/zh-CN/guide/EXTERNAL_PLAYERS.md sha256:dec73eadc0bd -->
 
 # External players and VR
 
@@ -64,6 +64,20 @@ Requirements and limits:
 - The original file is streamed, with HTTP Range support for seeking. Decoding capabilities and VR projection are up to the external player.
 - Generating a link and opening a player don't count as watch history, and they don't prove the player has started playing.
 - Player programs don't ship with Peach. Install them yourself.
+
+## Direct playback from a local mount (macOS)
+
+When Peach runs on another machine (for example a Mac mini that mounts the NAS) and your Mac on the LAN has mounted the same NAS, IINA can read the local mount directly. The video isn't relayed through the Peach server, so playback is as smooth as opening the file in Finder.
+
+1. Open a video's details in the browser on this Mac and choose **IINA (Local mount)** in the external player menu.
+2. The first time you use a library folder, enter the matching mounted folder on this Mac (for example `/Volumes/NAS/Movies`) and save it. The server's mount folder is shown as a hint; if both machines mount at the same path, click **Use server path**.
+3. Click **Open**. The web video pauses and IINA opens the resolved path as a local file. You can copy the full path.
+
+- While **IINA (Local mount)** is selected, a quick-play IINA button appears next to Watch Later at the bottom-right corner of video thumbnails, so you can launch playback directly without opening details.
+- Mappings are saved per library folder in the current browser (`peach.client-mount-roots.v1`), so each device keeps its own and they don't affect each other.
+- The server only provides the library folder identity and a relative path. It doesn't send the drive-letter path stored in the ledger.
+- When you browse on the computer running Peach, the regular **IINA** entry already opens the file locally, so the mount entry isn't listed. STRM videos can't be read directly; use network playback.
+- Players launched through a link don't report watch progress.
 
 ## Playback speed, rotation, and picture-in-picture in the web player
 

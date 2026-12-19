@@ -217,6 +217,12 @@ body[data-detail-open] [class~=glowlayer]::before{animation-play-state:paused,pa
 [data-local-playback-row]{display:flex;align-items:center;gap:8px;min-width:0}
 [data-local-playback-row]>div{flex:1;min-width:0}
 [data-local-playback-row]>button{flex:none;height:var(--control-h);white-space:nowrap}
+[data-local-mount-path-row]{display:flex;align-items:flex-end;gap:8px;min-width:0}
+[data-local-mount-path-row]>div{flex:1;min-width:0}
+[data-local-mount-path-row]>button{flex:none;height:var(--control-h);white-space:nowrap}
+[data-local-mount-config]{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border-10);border-radius:var(--control-radius);background:var(--overlay-5)}
+[data-local-mount-actions]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+[data-local-mount-preview]{font-family:ui-monospace,monospace;font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}
 [data-stage-tags]{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 18px}
 [data-stage-actions]{display:flex;align-items:center;gap:0;margin:0 0 12px;padding:0;border:1px solid var(--border-10);border-radius:var(--control-radius);background:var(--overlay-5);width:max-content;overflow:hidden;flex:none}
 [data-stage-actions] button{width:44px;height:42px;padding:0;border:0;border-right:1px solid var(--border-10);background:transparent;border-radius:0;

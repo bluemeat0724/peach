@@ -3843,6 +3843,17 @@ class FastApiContractTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(failed.status_code, 503)
                 self.assertNotIn('private path', failed.text)
 
+    async def test_external_mount_path_returns_root_identity_without_ledger_prefix(self):
+        self.assertEqual((await self.client.get('/api/external-mount-path?id=1')).status_code, 401)
+        found = await self.client.get('/api/external-mount-path?id=1', headers={'X-Token': 'secret'})
+        self.assertEqual(found.status_code, 200, found.text)
+        self.assertEqual(found.headers['cache-control'], 'no-store')
+        payload = found.json()
+        self.assertIn('available', payload)
+        self.assertNotIn(str(self.media_root), found.text)
+        missing = await self.client.get('/api/external-mount-path?id=999999', headers={'X-Token': 'secret'})
+        self.assertEqual(missing.status_code, 404)
+
     async def test_external_player_links_authorize_only_one_asset_and_support_ranges(self):
         denied = await self.client.post('/api/external-playback?id=1', json={})
         self.assertEqual(denied.status_code, 401)

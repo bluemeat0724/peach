@@ -12,11 +12,53 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from peach.external_playback import TTL_SECONDS, issue, valid
+from types import SimpleNamespace
+
+from peach.external_playback import TTL_SECONDS, issue, resolve_mount_path, valid
 from peach import local_playback
 from peach import playback_tracking as tracking
 from peach.user_messages import UserValueError
 from support.stalls import stalled_mount
+
+
+class ResolveMountPathTests(unittest.TestCase):
+    def config(self, **extra):
+        return SimpleNamespace(
+            locations={'local': ('R:\\Media', 'R:\\Media\\Special'), 'pikpak': ('A:\\',)},
+            library_names={'R:\\Media': '电影', 'R:\\Media\\Special': '特藏', 'A:\\': '云盘'},
+            mounts={'local': ('/Volumes/NAS/Media', '/Volumes/NAS/Special')}, **extra)
+
+    def test_splits_ledger_path_into_root_identity_and_relative_path(self):
+        result = resolve_mount_path('R:\\Media\\2026\\ABC 001\\a.mp4', 'local', self.config())
+        self.assertTrue(result['available'])
+        self.assertEqual(result['relative_path'], '2026/ABC 001/a.mp4')
+        self.assertEqual(result['library_name'], '电影')
+        self.assertEqual(result['server_mount'], '/Volumes/NAS/Media')
+        self.assertTrue(result['root_id'])
+        self.assertNotIn('R:', str(result))
+
+    def test_nested_root_prefers_the_longest_prefix(self):
+        result = resolve_mount_path('R:\\Media\\Special\\b.mkv', 'local', self.config())
+        self.assertEqual((result['library_name'], result['relative_path']), ('特藏', 'b.mkv'))
+
+    def test_smb_root_reports_its_credential_free_address(self):
+        library = 'a1b2c3d4-0000-4000-8000-000000000001'
+        config = SimpleNamespace(
+            locations={'local': ('R:\\Media',)}, library_catalog={library: {'name': '电影', 'icon': ''}},
+            storage_roots={'a1b2c3d4-0000-4000-8000-000000000002': {
+                'root': 'R:\\Media', 'location': 'local', 'mount': 'smb://192.0.2.10/Media', 'transport': 'smb',
+                'cost': '', 'library_id': library}})
+        result = resolve_mount_path('R:\\Media\\a.mp4', 'local', config)
+        self.assertEqual((result['available'], result['relative_path']), (True, 'a.mp4'))
+        self.assertEqual(result['server_mount'], 'smb://192.0.2.10/Media')
+
+    def test_unsupported_or_unmatched_paths_are_unavailable(self):
+        config = self.config()
+        for path, location in [('R:\\Media\\a.strm', 'local'), ('Z:\\x\\a.mp4', 'local'),
+                               ('R:\\Media\\a.mp4', 'pikpak'), ('', 'local'), (None, 'local'),
+                               ('R:\\Media', 'local'), ('R:\\Media\\..\\a.mp4', 'local')]:
+            with self.subTest(path=path):
+                self.assertEqual(resolve_mount_path(path, location, config), {'available': False})
 
 
 class ExternalPlaybackTests(unittest.TestCase):

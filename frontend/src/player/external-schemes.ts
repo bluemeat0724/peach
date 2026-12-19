@@ -1,3 +1,5 @@
+import { iinaLocalFileUrl } from './client-mount-paths';
+
 /* 用 URL Scheme 调起这台设备上的第三方播放器（手机、平板、另一台电脑）。
  *
  * 播放地址仍是 `/api/external-playback` 签发的 `/external-stream` 短期链接，这里只按客户端平台
@@ -57,4 +59,17 @@ const PLAYERS: Record<ClientPlatform, readonly SchemePlayer[]> = {
 /** 这个平台能用链接调起的播放器；`exclude` 里是服务端已检测到、能直接在本机打开的播放器。 */
 export function schemePlayers(platform: ClientPlatform = clientPlatform(), exclude: readonly string[] = []): readonly SchemePlayer[] {
   return PLAYERS[platform].filter(player => !exclude.includes(player.id));
+}
+
+export interface LocalMountPlayer {
+  id: string;
+  label: string;
+  /** 参数是本机挂载盘上的绝对路径。 */
+  link(localPath: string): string;
+}
+
+/** 这台设备能直读本机挂载盘的播放器；`exclude` 里是服务端已能直接在本机打开的。 */
+export function localMountPlayers(platform: ClientPlatform = clientPlatform(), exclude: readonly string[] = []): readonly LocalMountPlayer[] {
+  const players: readonly LocalMountPlayer[] = platform === 'mac' ? [{ id: 'iina', label: 'IINA', link: iinaLocalFileUrl }] : [];
+  return players.filter(player => !exclude.includes(player.id));
 }
