@@ -21,15 +21,19 @@ from peach.metadata_policy import (
 
 
 class MetadataPolicyTests(unittest.TestCase):
-    def test_censored_tags_prefer_javdb_while_nfo_and_other_fields_keep_their_order(self):
+    def test_censored_tags_prefer_javdb_and_official_outranks_local_nfo(self):
         candidates = [{"source": "dmm"}, {"source": "javdb"}, {"source": "mgstage"}]
         self.assertEqual(sort_candidates("tags", candidates, code="ABW-220")[0]["source"], "javdb")
         self.assertEqual(sort_candidates("tags", [*candidates, {"source": "local_nfo"}],
-                                         code="ABW-220")[0]["source"], "local_nfo")
-        self.assertLess(chain_rank("tags", "local_nfo", code="ABW-220"),
-                        chain_rank("tags", "javdb", code="ABW-220"))
+                                         code="ABW-220")[0]["source"], "javdb")
         self.assertLess(chain_rank("tags", "javdb", code="ABW-220"),
                         chain_rank("tags", "dmm", code="ABW-220"))
+        self.assertLess(chain_rank("tags", "dmm", code="ABW-220"),
+                        chain_rank("tags", "local_nfo", code="ABW-220"))
+        self.assertLess(chain_rank("title", "r18dev", code="ABW-220"),
+                        chain_rank("title", "local_nfo", code="ABW-220"))
+        self.assertLess(chain_rank("title", "local_nfo", code="ABW-220"),
+                        chain_rank("title", "javdb", code="ABW-220"))
         for field in ("studio", "performers", "title", "release_date"):
             self.assertEqual(sort_candidates(field, candidates, code="ABW-220")[0]["source"], "dmm")
         for code in ("FC2-PPV-1234567", "259LUXU-1475", "040221-001", "AR-101"):

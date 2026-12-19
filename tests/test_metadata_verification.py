@@ -399,40 +399,117 @@ class VerificationSettlementTests(unittest.TestCase):
         self.assertIn(key, self.queue())
         self.assertNotIn(key, self.decisions())
 
-    def test_three_sources_naming_three_different_performers_go_to_a_human(self):
+    def test_higher_priority_official_performer_is_kept_when_lower_official_disagrees(self):
         self.asset("ACC-006")
         with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
             upsert_asset_entity(connection, kind="performer", name="永沢咲良", asset_id=100,
                                 role="performer", source="javinizer:dmm:performer", now="now")
         key = self.row("ACC-006", "performers", "永沢咲良",
                        ("javdb", [{"name": "有栖七菜"}]), ("r18dev", [{"name": "三浦沙綾"}]))
-        self.assertForHuman(key, "adr-0139-official-performers")
+        self.assertEqual(self.outcome(key).rule, "adr-0139-chain-keeps-current")
+        self.assertNotIn(key, self.queue())
 
-    def test_maker_and_label_mixed_in_the_studio_field_go_to_a_human(self):
-        self.asset("HOISW-002", owner=auto_owner("r18dev"), studio="素人ホイホイsweet！")
+    def test_official_replaces_local_nfo_title_and_reverts_cleanly(self):
+        asset_id = self.asset("DLDSS-224", owner=auto_owner("local_nfo"),
+                              title="DLDSS-224 机翻中文标题")
+        key = self.row("DLDSS-224", "title", "DLDSS-224 机翻中文标题",
+                       ("local_nfo", "DLDSS-224 机翻中文标题"),
+                       ("r18dev", "5年ぶりの夫以外との濃厚接吻"))
+        self.assertEqual(self.outcome(key).kind, rm_auto.VERIFY_REPLACE)
+        self.assertNotIn(key, self.queue())
+        self.assertEqual(self.settle()["applied"], 1)
+        self.assertEqual(self.value(asset_id, "title")[0], "5年ぶりの夫以外との濃厚接吻")
+        with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            plan = rm_auto.planned_verified_revert(connection, rm_auto.VERIFIED_REPLACE_RULE)
+            rm_auto.revert_verified(connection, plan)
+        self.assertEqual(self.value(asset_id, "title")[0], "DLDSS-224 机翻中文标题")
+
+    def test_higher_official_replaces_studio_and_reverts_entity_links(self):
+        asset_id = self.asset("HOISW-002", owner=auto_owner("r18dev"), studio="素人ホイホイsweet！")
+        with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
+            upsert_asset_entity(connection, kind="studio", name="素人ホイホイsweet！",
+                                asset_id=asset_id, role="studio",
+                                source="javinizer:r18dev:studio", now="now")
         key = self.row("HOISW-002", "studio", "素人ホイホイsweet！",
                        ("javdb", "素人ホイホイsweet！/妄想族"), ("r18dev", "Fresh Gordon/Daydream Tribe"),
                        ("dmm", "フレッシュ・ゴードン/妄想族"), ("avbase", "フレッシュ・ゴードン/妄想族"),
                        ("javbus", "素人ホイホイsweet！/妄想族"))
-        self.assertForHuman(key, "adr-0139-official-entity")
+        self.assertEqual(self.outcome(key).kind, rm_auto.VERIFY_REPLACE)
+        self.assertNotIn(key, self.queue())
+        self.assertEqual(self.settle()["applied"], 1)
+        self.assertEqual(self.value(asset_id, "studio")[0], "フレッシュ・ゴードン/妄想族")
+        with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            plan = rm_auto.planned_verified_revert(connection, rm_auto.VERIFIED_REPLACE_RULE)
+            rm_auto.revert_verified(connection, plan)
+            links = [row[0] for row in connection.execute(
+                "SELECT e.canonical_name FROM asset_entity ae JOIN entity e ON e.id=ae.entity_id"
+                " WHERE ae.asset_id=? AND ae.role='studio'", (asset_id,))]
+            orphan = connection.execute(
+                "SELECT id FROM entity WHERE kind='studio' AND canonical_name=?",
+                ("フレッシュ・ゴードン/妄想族",)).fetchone()
+        self.assertEqual(self.value(asset_id, "studio")[0], "素人ホイホイsweet！")
+        self.assertEqual(links, ["素人ホイホイsweet！"])
+        self.assertIsNone(orphan)
 
-    def test_official_sources_naming_different_dates_go_to_a_human(self):
-        self.asset("SSIS-776", release_date="2023-01-20")
+    def test_official_sources_naming_different_dates_settle_by_chain_first(self):
+        asset_id = self.asset("SSIS-776", release_date="2023-01-20")
         key = self.row("SSIS-776", "release_date", "2023-01-20",
                        ("dmm", "2023-01-24"), ("r18dev", "2023-01-27"))
+        self.assertEqual(self.outcome(key).kind, rm_auto.VERIFY_REPLACE)
+        self.assertEqual(self.settle()["applied"], 1)
+        self.assertEqual(self.value(asset_id, "release_date")[0], "2023-01-24")
+
+    def test_same_official_source_with_conflicting_dates_still_goes_to_a_human(self):
+        self.asset("SSIS-777", release_date="2023-01-20")
+        key = self.row("SSIS-777", "release_date", "2023-01-20",
+                       ("dmm", "2023-01-24"), ("dmm", "2023-01-27"))
         self.assertForHuman(key, "adr-0139-official-disagree")
 
-    def test_a_local_nfo_disagreeing_with_the_ledger_goes_to_a_human(self):
-        self.asset("FSDSS-275", title="腰が砕けても逃がさない！")
+    def test_a_local_nfo_disagreeing_with_the_ledger_keeps_current(self):
+        asset_id = self.asset("FSDSS-275", title="腰が砕けても逃がさない！")
         key = self.row("FSDSS-275", "title", "腰が砕けても逃がさない！",
                        ("local_nfo", "ひたすら膣奥を貫く強制立ちバックハンドル"))
-        self.assertForHuman(key, "adr-0139-nfo-dissent")
+        self.assertKept(key, "adr-0139-community-dissent", asset_id, "title",
+                        "腰が砕けても逃がさない！")
 
-    def test_official_masked_studio_in_unknown_series_still_needs_a_human(self):
-        self.asset("CAWD-241", owner=auto_owner("r18dev"), series="社内研修相部屋NTR")
-        key = self.row("CAWD-241", "series", "社内研修相部屋NTR",
-                       ("makers", "童貞陰キャ男とプライド高い絶倫彼女"))
-        self.assertForHuman(key, "adr-0139-official-entity")
+    def test_higher_official_replaces_series_and_performers_and_reverts(self):
+        series_asset = self.asset("CAWD-241", owner=auto_owner("r18dev"), series="社内研修相部屋NTR")
+        key_series = self.row("CAWD-241", "series", "社内研修相部屋NTR",
+                              ("makers", "童貞陰キャ男とプライド高い絶倫彼女"))
+        self.assertEqual(self.outcome(key_series).kind, rm_auto.VERIFY_REPLACE)
+        perf_asset = self.asset("CAWD-242")
+        with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
+            upsert_asset_entity(connection, kind="performer", name="旧演员",
+                                asset_id=perf_asset, role="performer",
+                                source="javinizer:local_nfo:performer", now="now")
+            connection.execute(
+                "INSERT INTO asset_tag(asset_id,tag,confidence,source) VALUES(?,?,0.9,?)",
+                (perf_asset, "performer:旧演员", "javinizer:local_nfo:performer"))
+        key_perf = self.row("CAWD-242", "performers", "旧演员",
+                            ("local_nfo", [{"name": "旧演员"}]),
+                            ("dmm", [{"name": "官方演员"}]))
+        self.assertEqual(self.outcome(key_perf).kind, rm_auto.VERIFY_REPLACE)
+        self.assertEqual(self.settle()["applied"], 2)
+        self.assertEqual(self.value(series_asset, "series")[0], "童貞陰キャ男とプライド高い絶倫彼女")
+        with contextlib.closing(sqlite3.connect(self.db_path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            after = [row[0] for row in connection.execute(
+                "SELECT e.canonical_name FROM asset_entity ae JOIN entity e ON e.id=ae.entity_id"
+                " WHERE ae.asset_id=? AND ae.role='performer'", (perf_asset,))]
+            self.assertEqual(after, ["官方演员"])
+            plan = rm_auto.planned_verified_revert(connection, rm_auto.VERIFIED_REPLACE_RULE)
+            rm_auto.revert_verified(connection, plan)
+            restored = [row[0] for row in connection.execute(
+                "SELECT e.canonical_name FROM asset_entity ae JOIN entity e ON e.id=ae.entity_id"
+                " WHERE ae.asset_id=? AND ae.role='performer'", (perf_asset,))]
+            orphan = connection.execute(
+                "SELECT id FROM entity WHERE kind='performer' AND canonical_name=?",
+                ("官方演员",)).fetchone()
+        self.assertEqual(self.value(series_asset, "series")[0], "社内研修相部屋NTR")
+        self.assertEqual(restored, ["旧演员"])
+        self.assertIsNone(orphan)
 
 
 class CodeMatchingScanTests(unittest.TestCase):

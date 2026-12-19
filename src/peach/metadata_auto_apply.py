@@ -611,8 +611,6 @@ def _preferred_tags_changed(decision: dict, candidates: list[dict], *, code: str
     note = _decision_note(decision)
     if not source or str(decision.get("status") or "") != "approved":
         return False
-    if any(str(c.get("source") or "").strip() == LOCAL_NFO_SOURCE for c in candidates):
-        return False
     keys = {str(note.get(key) or "").strip()
             for key in ("candidate_key", "refreshed_candidate_key")} - {""}
     if not keys and not note.get("source"):
@@ -1037,15 +1035,17 @@ def _verification_difference(connection, row: dict) -> bool:
         for candidate in row.get("candidates") or _parsed_candidates(row))
 
 
-#: 核查差异的四种去向（ADR-0139）。保留现值与交人都不写账本；并集只插账本没有的标签；
-#: 覆盖只在官方来源一致、现值不归人时发生，note 记下旧值，撤回按它还原。
+#: 核查差异的四种去向（ADR-0139、ADR-0193）。保留现值与交人都不写账本；并集只插账本没有的标签；
+#: 覆盖在链首官方来源提出新取值且现值不归人时发生，note 记下旧值与旧关联，撤回按它还原。
 VERIFY_KEEP, VERIFY_UNION, VERIFY_REPLACE, VERIFY_REVIEW = "keep", "union", "replace", "review"
 #: 两条会写账本的规则名，也是 `revert_auto_landing.py --source` 认的那个名字。
 VERIFIED_UNION_RULE = "adr-0139-verified-tags-union"
 VERIFIED_REPLACE_RULE = "adr-0139-official-replaces-verified"
-#: 覆盖时能改的列。厂牌与系列在账本里是实体，换值连带改作品关联与实体，撤回还不了原样，
-#: 官方说法不一致时交人。
-_VERIFIED_REPLACE_FIELDS = frozenset({"title", "original_title", "release_date"})
+#: 核查差异按官方优先级链首覆盖时能改的字段（ADR-0193）：含标量列与演员、厂牌、系列关联。
+_VERIFIED_REPLACE_FIELDS = frozenset({
+    "title", "original_title", "release_date", "performers", "studio", "series",
+})
+_VERIFIED_ENTITY_FIELDS = frozenset({"performers", "studio", "series"})
 
 
 @dataclass(frozen=True)
@@ -1151,7 +1151,7 @@ def _translates(field: str, candidate: dict, current: str) -> bool:
 
 
 def _leads_chain(field: str, candidate: dict, code: str) -> bool:
-    """能改掉账本已有值的那一档：本地 NFO、官方来源，以及字段上提到链首的来源。"""
+    """能改掉账本已有值的那一档：官方来源，以及字段上提到链首的来源（ADR-0193）。"""
     source = str(candidate.get("source") or "").strip()
     return chain_rank(field, source, code=code)[0] <= CHAIN_OFFICIAL
 
@@ -1204,21 +1204,43 @@ def _verified_tags(row: dict, evidence: list[dict], current: str) -> Verificatio
                         tags=tuple(new), sources=tuple(sources))
 
 
-def _current_owners(connection, row: dict, field: str, assets=None) -> set[str]:
-    column = METADATA_FIELD_COLUMNS.get(field)
-    if not column:
-        return set()
+def _owner_assets(connection, row: dict, assets=None) -> list:
     asset_id = str(row.get("asset_id") or "").strip()
     if row.get("asset_path") and asset_id.isdigit():
-        found = connection.execute(
-            "SELECT field_owners FROM asset WHERE id=?", (int(asset_id),)).fetchall()
-    elif assets is not None:
-        found = assets(row)
-    else:
-        code = str(row.get("code") or "").strip()
-        found = _codes_matching(connection, [code, str(row.get("query") or code)],
-                                "id,code,field_owners") if code else []
-    return {owner_of(asset["field_owners"], column) for asset in found}
+        return connection.execute(
+            "SELECT id,field_owners FROM asset WHERE id=?", (int(asset_id),)).fetchall()
+    if assets is not None:
+        return assets(row)
+    code = str(row.get("code") or "").strip()
+    return _codes_matching(connection, [code, str(row.get("query") or code)],
+                           "id,code,field_owners") if code else []
+
+
+def _performer_owners(connection, asset_ids: list[int]) -> set[str]:
+    if not asset_ids:
+        return set()
+    marks = ",".join("?" * len(asset_ids))
+    owners: set[str] = set()
+    for (source,) in connection.execute(
+            f"SELECT DISTINCT source FROM asset_entity WHERE role='performer' AND asset_id IN ({marks})",
+            asset_ids):
+        text = str(source or "").strip()
+        if text.startswith("javinizer:"):
+            parts = text.split(":")
+            owners.add(f"auto:{parts[1]}" if len(parts) >= 2 and parts[1] else text)
+        elif text:
+            owners.add(text)
+    return owners
+
+
+def _current_owners(connection, row: dict, field: str, assets=None) -> set[str]:
+    column = METADATA_FIELD_COLUMNS.get(field)
+    found = _owner_assets(connection, row, assets)
+    if column:
+        return {owner_of(asset["field_owners"], column) for asset in found}
+    if field == "performers":
+        return _performer_owners(connection, [int(asset["id"]) for asset in found])
+    return set()
 
 
 def _pinned_asset_id(connection, group: dict) -> int | None:
@@ -1279,8 +1301,9 @@ def pinned_asset_ids(connection, groups: list[dict]) -> list[int | None]:
     return result
 
 
-def verification_outcome(connection, row: dict, *, assets=None) -> Verification | None:
-    """核查差异（ADR-0108）按确定判据结算的去向；这一行没有核查差异时返回 None。
+def verification_outcome(connection, row: dict, *, assets=None,
+                         snapshot_root=None) -> Verification | None:
+    """核查差异（ADR-0108、ADR-0139、ADR-0193）按确定判据结算的去向；没有核查差异时返回 None。
 
     依次问：
 
@@ -1289,12 +1312,11 @@ def verification_outcome(connection, row: dict, *, assets=None) -> Verification 
     2. 现值归人（`user:`、`review:`）：人判过，保留；
     3. 日期式番号的发行日期：现值就是番号那天，保留（ADR-0034）；
     4. 每条候选对现值都没有新东西（`_adds_nothing`）：保留；
-    5. 提出新东西的只有社区来源：社区来源只补空（ADR-0033），保留；
-    6. 链首那一档里有 NFO 以外的来源与现值一致：现值有官方背书，保留；
-    7. 本地 NFO 与链首来源说法不一（不论哪边是现值）：交人；
+    5. 提出新东西的只有非官方来源（含本地 NFO 与社区来源）：保留；
+    6. 链首那一档里有不低于最优异议顺位的官方来源与现值一致：现值已有更优官方背书，保留；
+    7. 按官方优先级链首取胜出候选；同一来源自相矛盾交人；
     8. 现值由链上更靠前的来源自动写入：链已经取过舍（ADR-0038），保留；
-    9. 出演者有异议、官方之间不一致：交人；
-    10. 标题与日期：官方一致、番号身份核得上，覆盖，旧值记进 note；厂牌与系列交人。
+    9. 番号身份核得上、日期式番号不违背番号日期时，按链首官方候选覆盖（含标题、日期、演员、厂牌、系列），旧值与旧关联记进 note 以支持整批撤回。
 
     兜底来源（javbus）不挑战已有值（ADR-0038 决策三），r18dev 的厂牌、系列英文译名
     （`_translates`）既不挑战也不作证，两者先剔掉。并集与覆盖都要过番号
@@ -1327,7 +1349,8 @@ def verification_outcome(connection, row: dict, *, assets=None) -> Verification 
     kept = dissent.keeps_current()
     if kept:
         return Verification(VERIFY_KEEP, kept)
-    return _settle_leading_dissent(connection, row, dissent, owners, assets)
+    return _settle_leading_dissent(connection, row, dissent, owners, assets,
+                                   snapshot_root=snapshot_root)
 
 
 @dataclass(frozen=True)
@@ -1361,7 +1384,10 @@ class _Dissent:
             return "adr-0139-no-new-information" if self.evidence else "adr-0139-no-evidence"
         if not self.leading:
             return "adr-0139-community-dissent"
-        if self.backers - {LOCAL_NFO_SOURCE}:
+        best_leading = min(chain_rank(self.field, str(c.get("source") or "").strip(), code=self.code)
+                           for c in self.leading)
+        if any(chain_rank(self.field, source, code=self.code) <= best_leading
+               for source in self.backers):
             return "adr-0139-official-backs-current"
         return ""
 
@@ -1374,29 +1400,36 @@ def _chain_wrote_current(field: str, code: str, owners: set[str], winner: dict) 
             < chain_rank(field, str(winner.get("source") or "").strip(), code=code))
 
 
-def _settle_leading_dissent(connection, row: dict, dissent: _Dissent, owners: set[str],
-                            assets) -> Verification:
-    """链首那一档有异议、现值又没有别的官方背书时：交人、保留，或覆盖标题与日期。"""
-    field, code, leading = dissent.field, dissent.code, list(dissent.leading)
-    # 本地 NFO 与链首来源说法不一，不论哪边是现值都交人：核对用户自己那份 NFO 正是
-    # 核查要做的事（ADR-0108），链在这里替人取舍就等于没有核查。
-    if (dissent.backers or {owner.partition(":")[2] for owner in owners} == {LOCAL_NFO_SOURCE}
-            or any(str(c.get("source") or "").strip() == LOCAL_NFO_SOURCE for c in leading)):
-        return Verification(VERIFY_REVIEW, "adr-0139-nfo-dissent")
-    winner = _preferred_candidate(field, leading, code=code)
-    if _chain_wrote_current(field, code, owners, winner):
-        return Verification(VERIFY_KEEP, "adr-0139-chain-keeps-current")
-    if field == "performers":
-        return Verification(VERIFY_REVIEW, "adr-0139-official-performers")
+def _same_source_conflicts(connection, field: str, leading: list[dict], source: str) -> bool:
+    """同一家官方来源自己给出多个不同取值时，链排不出先后，留给人判。"""
+    same = [c for c in leading if str(c.get("source") or "").strip() == source]
+    if len(same) <= 1:
+        return False
     if field in {"studio", "series"}:
         keys = {_entity_identity_key(connection, field, str(c.get("display_value") or "").strip())
-                for c in leading}
+                for c in same}
     else:
-        keys = {_candidate_value_key(connection, field, candidate) for candidate in leading}
-    if None in keys or len(keys) != 1:
+        keys = {_candidate_value_key(connection, field, candidate) for candidate in same}
+    return None in keys or len(keys) != 1
+
+
+def _settle_leading_dissent(connection, row: dict, dissent: _Dissent, owners: set[str],
+                            assets, *, snapshot_root=None) -> Verification:
+    """链首官方档有异议且现值没有更高顺位官方背书时，按官方优先级链首自动覆盖（ADR-0193）。"""
+    field, code, leading = dissent.field, dissent.code, list(dissent.leading)
+    winner = _preferred_candidate(field, leading, code=code)
+    winner_source = str(winner.get("source") or "").strip()
+    if _same_source_conflicts(connection, field, leading, winner_source):
         return Verification(VERIFY_REVIEW, "adr-0139-official-disagree")
+    if _chain_wrote_current(field, code, owners, winner):
+        return Verification(VERIFY_KEEP, "adr-0139-chain-keeps-current")
     if field not in _VERIFIED_REPLACE_FIELDS:
         return Verification(VERIFY_REVIEW, "adr-0139-official-entity")
+    if field == "performers":
+        resolve = _planning_alias_resolver(connection, row, snapshot_root)
+        winner = _normalised_candidate("performers", winner, resolve)
+        if not winner.get("value"):
+            return Verification(VERIFY_KEEP, "adr-0139-no-new-information")
     date = code_release_date(code) if field == "release_date" else None
     if date is not None and str(winner.get("display_value") or "").strip() != date:
         return Verification(VERIFY_REVIEW, "adr-0139-code-date-disagrees")
@@ -2016,7 +2049,7 @@ def auto_apply_metadata(database, candidate_root, *, batch_size=AUTO_APPLY_BATCH
                                      (str(candidate.get('source') or '').strip() != 'javdb'
                                       or current_javdb_candidate(candidate))]
                 prior = decided.get(item_key)
-                verified = verification_outcome(connection, row)
+                verified = verification_outcome(connection, row, snapshot_root=snapshot_root)
                 if verified is not None:
                     landed = _land_verification(connection, item_key, prior, row, verified,
                                                 batch=union_batch, now=now)
@@ -2132,6 +2165,81 @@ def _write_auto_decision(connection, item_key: str, note: dict, now: str) -> Non
         (item_key, json.dumps(note, ensure_ascii=False, separators=(",", ":")), now))
 
 
+def _entity_role(field: str) -> str:
+    return "performer" if field == "performers" else field
+
+
+def _scraped_links_for(connection, asset_ids: list[int], role: str) -> list[dict]:
+    marks = ",".join("?" * len(asset_ids))
+    scraped = _SCRAPED_ROLE_SOURCES[role]
+    s_marks = ",".join("?" * len(scraped))
+    rows = connection.execute(
+        f"SELECT asset_id,entity_id,role,source,confidence,metadata_json,first_seen_at,last_seen_at "
+        f"FROM asset_entity WHERE asset_id IN ({marks}) AND role=? "
+        f"AND (source LIKE 'javinizer:%' OR source IN ({s_marks}))",
+        (*asset_ids, role, *scraped),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _scraped_performer_tags(connection, asset_ids: list[int]) -> list[dict]:
+    marks = ",".join("?" * len(asset_ids))
+    scraped = _SCRAPED_ROLE_SOURCES["performer"]
+    s_marks = ",".join("?" * len(scraped))
+    rows = connection.execute(
+        f"SELECT asset_id,tag,confidence,source FROM asset_tag WHERE asset_id IN ({marks}) "
+        f"AND (source LIKE 'javinizer:%:performer' OR source IN ({s_marks}))",
+        (*asset_ids, *scraped),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _performer_names(connection, asset_id: int, *, source: str | None = None) -> str:
+    clause = " AND ae.source=?" if source is not None else ""
+    params = (asset_id, source) if source is not None else (asset_id,)
+    rows = connection.execute(
+        "SELECT e.canonical_name FROM asset_entity ae JOIN entity e ON e.id=ae.entity_id"
+        f" WHERE ae.asset_id=? AND ae.role='performer'{clause} ORDER BY ae.rowid",
+        params,
+    ).fetchall()
+    return "、".join(dict.fromkeys(str(row[0] or "").strip() for row in rows if row[0]))
+
+
+def _snapshot_verified_replace(connection, field: str, asset_ids: list[int]) -> dict:
+    column = METADATA_FIELD_COLUMNS.get(field)
+    marks = ",".join("?" * len(asset_ids))
+    if column:
+        previous = [{"asset_id": int(asset["id"]), "value": asset[column],
+                     "owner": owner_of(asset["field_owners"], column)}
+                    for asset in connection.execute(
+                        f"SELECT id,{column},field_owners FROM asset WHERE id IN ({marks})",
+                        asset_ids)]
+    else:
+        previous = [{"asset_id": asset_id, "value": _performer_names(connection, asset_id),
+                     "owner": ""} for asset_id in asset_ids]
+    snapshot: dict = {"previous": previous}
+    if field in _VERIFIED_ENTITY_FIELDS:
+        role = _entity_role(field)
+        snapshot["previous_links"] = _scraped_links_for(connection, asset_ids, role)
+        if field == "performers":
+            snapshot["previous_tags"] = _scraped_performer_tags(connection, asset_ids)
+        snapshot["max_entity_id"] = int(
+            connection.execute("SELECT COALESCE(MAX(id), 0) FROM entity").fetchone()[0])
+    return snapshot
+
+
+def _created_entity_ids(connection, field: str, asset_ids: list[int], source: str,
+                        max_entity_id: int) -> list[int]:
+    role = _entity_role(field)
+    marks = ",".join("?" * len(asset_ids))
+    rows = connection.execute(
+        f"SELECT DISTINCT entity_id FROM asset_entity WHERE asset_id IN ({marks}) "
+        "AND role=? AND source=? AND entity_id>? ORDER BY entity_id",
+        (*asset_ids, role, f"javinizer:{source}:{role}", max_entity_id),
+    ).fetchall()
+    return [int(row[0]) for row in rows]
+
+
 def _land_verification(connection, item_key: str, prior: dict | None, row: dict,
                        verified: Verification, *, batch: str, now: str) -> dict | None:
     """把一行核查差异的结算写进账本，返回落库摘要；保留、交人或落不下时返回 None。
@@ -2156,26 +2264,30 @@ def _land_verification(connection, item_key: str, prior: dict | None, row: dict,
         return None
     candidate = verified.candidate or {}
     field = str(row.get("field") or "").strip()
-    column = METADATA_FIELD_COLUMNS[field]
+    column = METADATA_FIELD_COLUMNS.get(field)
     try:
         asset_ids, source, _confidence, _metadata = _landing_scope(connection, row, candidate)
-        marks = ",".join("?" * len(asset_ids))
-        previous = [{"asset_id": int(asset["id"]), "value": asset[column],
-                     "owner": owner_of(asset["field_owners"], column)}
-                    for asset in connection.execute(
-                        f"SELECT id,{column},field_owners FROM asset WHERE id IN ({marks})",
-                        asset_ids)]
+        snapshot = _snapshot_verified_replace(connection, field, asset_ids)
         count = _apply_metadata_candidate(connection, row, candidate, now, auto_owner(source))
     except ValueError:
         return None
-    written = connection.execute(
-        f"SELECT {column} FROM asset WHERE id=?", (asset_ids[0],)).fetchone()[0]
+    written = (connection.execute(f"SELECT {column} FROM asset WHERE id=?", (asset_ids[0],)).fetchone()[0]
+               if column else _performer_names(
+                   connection, asset_ids[0], source=f"javinizer:{source}:performer"))
+    extra: dict = {}
+    if field in _VERIFIED_ENTITY_FIELDS:
+        extra["previous_links"] = snapshot["previous_links"]
+        if field == "performers":
+            extra["previous_tags"] = snapshot["previous_tags"]
+        created = _created_entity_ids(connection, field, asset_ids, source, snapshot["max_entity_id"])
+        if created:
+            extra["created_entity_ids"] = created
     _write_auto_decision(connection, item_key, {
         "auto_applied": True, "rule": verified.rule,
         "candidate_key": candidate.get("candidate_key"), "source": source, "value": written,
         # 与并集同一个运行时刻：一次结算一个批次，复核页按批次列出、整批撤回。
-        "batch": f"{verified.rule}@{batch.rpartition('@')[2]}", "previous": previous,
-        "reviewed_candidate_keys": reviewed,
+        "batch": f"{verified.rule}@{batch.rpartition('@')[2]}", "previous": snapshot["previous"],
+        "reviewed_candidate_keys": reviewed, **extra,
     }, now)
     return {"item_key": item_key, "field": field, "value": written, "assets": count}
 
@@ -2264,16 +2376,83 @@ def planned_verified_revert(connection, source: str, batch: str = "",
             owner = f"auto:{entry['source']}"
             restores, changed = [], []
             for before in note.get("previous") or []:
-                now = connection.execute(
-                    f"SELECT {column},field_owners FROM asset WHERE id=?",
-                    (before["asset_id"],)).fetchone() if column else None
-                if now is not None and now[0] == entry["value"] and owner_of(now[1], column) == owner:
+                asset_id = int(before["asset_id"])
+                if column:
+                    now = connection.execute(
+                        f"SELECT {column},field_owners FROM asset WHERE id=?",
+                        (asset_id,)).fetchone()
+                    matches = (now is not None and now[0] == entry["value"]
+                               and owner_of(now[1], column) == owner)
+                elif field == "performers":
+                    exists = connection.execute(
+                        "SELECT 1 FROM asset WHERE id=?", (asset_id,)).fetchone()
+                    written_source = f"javinizer:{entry['source']}:performer"
+                    matches = (exists is not None
+                               and _performer_names(connection, asset_id, source=written_source)
+                               == entry["value"])
+                else:
+                    matches = False
+                if matches:
                     restores.append(before)
                 else:
-                    changed.append(before["asset_id"])
-            entry.update(column=column, restores=restores, changed=changed)
+                    changed.append(asset_id)
+            entry.update(field=field, column=column, restores=restores, changed=changed)
+            if field in _VERIFIED_ENTITY_FIELDS:
+                entry["previous_links"] = list(note.get("previous_links") or [])
+                entry["created_entity_ids"] = list(note.get("created_entity_ids") or [])
+                if field == "performers":
+                    entry["previous_tags"] = list(note.get("previous_tags") or [])
         plan.append(entry)
     return plan
+
+
+def _entity_is_referenced(connection, entity_id: int) -> bool:
+    for (table,) in connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+        if not re.fullmatch(r"[a-zA-Z0-9_]+", table):
+            continue
+        for foreign in connection.execute(f"PRAGMA foreign_key_list({table})"):
+            if foreign[2] == "entity" and connection.execute(
+                    f"SELECT 1 FROM {table} WHERE {foreign[3]}=? LIMIT 1", (entity_id,)).fetchone():
+                return True
+    return False
+
+
+def _revert_verified_entity(connection, entry: dict, restored_ids: set[int]) -> None:
+    field = str(entry.get("field") or "")
+    if field not in _VERIFIED_ENTITY_FIELDS or not restored_ids:
+        return
+    role = _entity_role(field)
+    written_source = f"javinizer:{entry['source']}:{role}"
+    marks = ",".join("?" * len(restored_ids))
+    ids = sorted(restored_ids)
+    connection.execute(
+        f"DELETE FROM asset_entity WHERE asset_id IN ({marks}) AND role=? AND source=?",
+        (*ids, role, written_source))
+    if field == "performers":
+        connection.execute(
+            f"DELETE FROM asset_tag WHERE asset_id IN ({marks}) AND source=?",
+            (*ids, written_source))
+    for link in entry.get("previous_links") or []:
+        if int(link["asset_id"]) not in restored_ids:
+            continue
+        if not connection.execute("SELECT 1 FROM entity WHERE id=?", (int(link["entity_id"]),)).fetchone():
+            continue
+        connection.execute(
+            "INSERT OR IGNORE INTO asset_entity"
+            "(asset_id,entity_id,role,source,confidence,metadata_json,first_seen_at,last_seen_at)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (int(link["asset_id"]), int(link["entity_id"]), link["role"], link["source"],
+             link["confidence"], link["metadata_json"], link["first_seen_at"], link["last_seen_at"]))
+    for tag in entry.get("previous_tags") or []:
+        if int(tag["asset_id"]) not in restored_ids:
+            continue
+        connection.execute(
+            "INSERT OR IGNORE INTO asset_tag(asset_id,tag,confidence,source) VALUES(?,?,?,?)",
+            (int(tag["asset_id"]), tag["tag"], tag["confidence"], tag["source"]))
+    for entity_id in entry.get("created_entity_ids") or []:
+        if not _entity_is_referenced(connection, int(entity_id)):
+            connection.execute("DELETE FROM entity WHERE id=?", (int(entity_id),))
 
 
 def revert_verified(connection, plan: list[dict]) -> dict:
@@ -2288,15 +2467,24 @@ def revert_verified(connection, plan: list[dict]) -> dict:
                 "DELETE FROM asset_tag WHERE asset_id=? AND tag=? AND source=?",
                 (tag["asset_id"], tag["tag"], tag["batch"])).rowcount or 0
         column = entry.get("column")
+        restored_ids: set[int] = set()
         for before in entry.get("restores") or []:
-            path = f'$."{column}"'
-            connection.execute(
-                f"UPDATE asset SET {column}=?,field_owners=CASE WHEN ?='' "
-                f"THEN json_remove(COALESCE(field_owners,'{{}}'),?) "
-                f"ELSE json_set(COALESCE(field_owners,'{{}}'),?,?) END,"
-                f"mutation_revision=mutation_revision+1 WHERE id=?",
-                (before["value"], before["owner"], path, path, before["owner"], before["asset_id"]))
+            asset_id = int(before["asset_id"])
+            restored_ids.add(asset_id)
+            if column:
+                path = f'$."{column}"'
+                connection.execute(
+                    f"UPDATE asset SET {column}=?,field_owners=CASE WHEN ?='' "
+                    f"THEN json_remove(COALESCE(field_owners,'{{}}'),?) "
+                    f"ELSE json_set(COALESCE(field_owners,'{{}}'),?,?) END,"
+                    f"mutation_revision=mutation_revision+1 WHERE id=?",
+                    (before["value"], before["owner"], path, path, before["owner"], asset_id))
+            else:
+                connection.execute(
+                    "UPDATE asset SET mutation_revision=mutation_revision+1 WHERE id=?",
+                    (asset_id,))
             restored += 1
+        _revert_verified_entity(connection, entry, restored_ids)
         connection.execute(
             "DELETE FROM review_decision WHERE category='metadata_fields' AND item_key=?",
             (entry["item_key"],))
