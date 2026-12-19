@@ -279,6 +279,16 @@ def _external_playback(request: Request, id: int):
                         headers={"Cache-Control": "no-store"})
 
 
+@router.get("/api/external-mount-path")
+def external_mount_path(request: Request, id: int, args: dict[str, str] = Depends(require_auth)):
+    """账本路径拆成存储根与相对路径，客户端按自己的挂载目录拼接；不碰磁盘。"""
+    from . import settings_file
+    from .external_playback import resolve_mount_path
+    asset = request.app.state.media_engine.asset(id)
+    return JSONResponse(resolve_mount_path(asset.path, asset.location, settings_file.active()),
+                        headers={"Cache-Control": "no-store"})
+
+
 def _label(code: str) -> dict:
     """列表项的显示名：`label` 是按 zh-CN 渲染的原文，`label_code` 给页面取译文（ADR-0159）。"""
     return {'label': interface_text.text(f'server:{code}'), 'label_code': code}

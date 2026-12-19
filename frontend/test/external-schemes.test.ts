@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { androidIntent, clientPlatform, schemePlayers } from '../src/player/external-schemes';
+import { androidIntent, clientPlatform, localMountPlayers, schemePlayers } from '../src/player/external-schemes';
 
 const url = 'https://192.0.2.10:8443/external-stream/3?ticket=a%2Bb&origin=https%3A%2F%2F192.0.2.10%3A8443';
 const links = (platform: Parameters<typeof schemePlayers>[0]) =>
@@ -36,4 +36,11 @@ it('Android intent 保留主机、端口、路径与查询，只把协议挪进 
   expect(androidIntent('http://198.51.100.2:8099/external-stream/3?ticket=t', 'com.mxtech.videoplayer.ad'))
     .toBe('intent://198.51.100.2:8099/external-stream/3?ticket=t#Intent;scheme=http;action=android.intent.action.VIEW;'
       + 'type=video/*;package=com.mxtech.videoplayer.ad;end');
+});
+
+it('本机挂载盘直读只在 Mac 上提供 IINA，服务端已能本机打开时不重复', () => {
+  expect(localMountPlayers('mac').map(player => player.id)).toEqual(['iina']);
+  expect(localMountPlayers('mac', ['iina'])).toEqual([]);
+  for (const platform of ['windows', 'ios', 'android', 'linux', 'other'] as const) expect(localMountPlayers(platform)).toEqual([]);
+  expect(localMountPlayers('mac')[0]!.link('/Volumes/a b.mp4')).toBe('iina://open?url=%2FVolumes%2Fa%20b.mp4');
 });

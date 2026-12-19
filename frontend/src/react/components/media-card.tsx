@@ -18,7 +18,7 @@
  *
  * 点击的分流：多选与修饰键优先，然后是打开、实体链接、未归属、
  * 标签，其余落到整张卡上就是打开。 */
-import { memo, useCallback, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { hasSelectionModifier } from '../../selection';
 import { cardRatio as layoutRatio } from '@peach/appearance';
 import {
@@ -44,6 +44,13 @@ import { joinList, t } from '../../i18n';
 import { codedText, partsLabel, serverLabelList } from '../../core/server-text';
 import { useMediaContextMenu } from './media-actions';
 import { MediaAvatarStack } from './media-avatar-stack';
+import { apiGet } from '../../api';
+import { localMountPlayers, type LocalMountPlayer } from '../../player/external-schemes';
+import {
+  getClientMount, getPlaybackTarget, joinClientMountPath, launchLocalUrl, subscribePlaybackTarget, type ExternalMountInfo,
+} from '../../player/client-mount-paths';
+import { showToast } from '../toaster';
+import iinaLogo from '../../../../resources/player-logos/iina.png?inline';
 import { Note } from './note';
 
 /** 竖屏一律同一个比例，不按每条视频的实际宽高：竖屏条与竖屏网格才高低一致。 */
@@ -168,10 +175,68 @@ function PreviewCounter() {
   );
 }
 
+function useActiveMountPlayer(): LocalMountPlayer | null {
+  const target = useSyncExternalStore(subscribePlaybackTarget, getPlaybackTarget);
+  if (!target.startsWith('mount:')) return null;
+  const id = target.slice(6);
+  return localMountPlayers().find(player => player.id === id) ?? null;
+}
+
+function canQuickMountPlay(item: MediaItem): boolean {
+  if ((item.medium || 'video') !== 'video' || item.location === 'online') return false;
+  if (item.disposal === 'trash' || item.disposal === 'vanished') return false;
+  const name = String(item.name || '').toLowerCase();
+  return !name.endsWith('.iso') && !name.endsWith('.strm');
+}
+
+const IinaGlyph = () => <img src={iinaLogo} alt="" aria-hidden="true" />;
+
+function MountPlayButton({ item, player, card, onOpen }: {
+  item: MediaItem; player: LocalMountPlayer; card: RefObject<HTMLElement | null>; onOpen(item: MediaItem, anchor: HTMLElement): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const label = t('catalog:externalPlayback.quickPlayMount', { player: player.label });
+  const click = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    card.current?.querySelector<HTMLVideoElement>('video')?.pause();
+    void apiGet<ExternalMountInfo>(`/api/external-mount-path?id=${item.id}`).then(info => {
+      if (!info.available) {
+        showToast('mount-play', { html: esc(t('catalog:externalPlayback.localMountUnavailable')), alert: true, timeout: 6000, action: null });
+        return;
+      }
+      const resolved = joinClientMountPath(getClientMount(info.root_id), info.relative_path);
+      if (!resolved) {
+        showToast('mount-play', {
+          html: esc(t('catalog:externalPlayback.localMountCardUnconfigured', { library: info.library_name })),
+          alert: true,
+          timeout: 6000,
+          action: card.current ? {
+            label: t('catalog:externalPlayback.openDetailsToConfigure'),
+            run: () => { if (card.current) onOpen(item, card.current) },
+          } : null,
+        });
+        return;
+      }
+      launchLocalUrl(player.link(resolved));
+      showToast('mount-play', { html: esc(t('catalog:detailGate.externalPlayerRequested')), alert: false, timeout: 6000, action: null });
+    }).catch(cause => {
+      showToast('mount-play', { html: esc(String(cause?.message || cause)), alert: true, timeout: 6000, action: null });
+    }).finally(() => setBusy(false));
+  };
+  return (
+    <Button variant="secondary" iconOnly leadingIcon={IinaGlyph} data-mount-play="" title={label} aria-label={label}
+      onClick={click} aria-busy={busy || undefined} aria-disabled={busy || undefined} />
+  );
+}
+
 /** 「稍后看」写 ledger，只由点击触发；做完给一颗撤销键，撤销回来时按钮跟着回去。
  *  按下态先认这张卡上刚写成的结果，没写过就认条目本身：同一条被重取之后照新值画。 */
-function LaterButton({ item, actions, on, onChange }: {
+function LaterButton({ item, actions, on, onChange, mountPlayer, card, onOpen }: {
   item: MediaItem; actions: MediaCardActions; on: boolean; onChange(on: boolean): void;
+  mountPlayer: LocalMountPlayer | null; card: RefObject<HTMLElement | null>; onOpen(item: MediaItem, anchor: HTMLElement): void;
 }) {
   const [busy, setBusy] = useState(false);
   const click = (event: MouseEvent) => {
@@ -182,6 +247,7 @@ function LaterButton({ item, actions, on, onChange }: {
   };
   return (
     <div data-media-later="">
+      {mountPlayer && canQuickMountPlay(item) ? <MountPlayButton item={item} player={mountPlayer} card={card} onOpen={onOpen} /> : null}
       <button type="button" data-later="" aria-pressed={on} title={t('shell:catalogView.watchLater')} aria-label={t('shell:catalogView.watchLater')} onClick={click}
         aria-busy={busy || undefined} aria-disabled={busy || undefined}>
         <Icon name={on ? 'check' : 'bookmark-plus'} />
@@ -201,6 +267,7 @@ function seekPreview(card: HTMLElement | null, delta: number) {
 function VideoCard({ item, variant, layout, selected, selectMode, seekSeconds, helpers, actions, onOpen, grouped = true }: MediaCardProps) {
   const context = useMediaContextMenu();
   useEntityNames();
+  const mountPlayer = useActiveMountPlayer();
   const card = useRef<HTMLElement | null>(null);
   const [written, setWritten] = useState<{ id: number; on: boolean } | null>(null);
   const contextProps = { item, actions, selected, onOpen, onLaterChange: (on: boolean) => setWritten({ id: item.id, on }) };
@@ -325,7 +392,8 @@ function VideoCard({ item, variant, layout, selected, selectMode, seekSeconds, h
           </div>
         )
         : null}
-      {!selectMode ? <LaterButton item={item} actions={actions} on={later} onChange={on => setWritten({ id: item.id, on })} /> : null}
+      {!selectMode ? <LaterButton item={item} actions={actions} on={later} onChange={on => setWritten({ id: item.id, on })}
+        mountPlayer={mountPlayer} card={card} onOpen={onOpen} /> : null}
       {!selectMode ? <div data-media-seek="">
         <button type="button" onClick={(event) => { event.stopPropagation(); seekPreview(card.current, -seekSeconds) }}
           title={t('shell:mediaCard.seekBack', { count: seekSeconds })} aria-label={t('shell:mediaCard.seekBack', { count: seekSeconds })}><Icon name="rotate-ccw" /></button>

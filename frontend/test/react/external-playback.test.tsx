@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ExternalPlayback } from '../../src/react/item-detail/external-playback';
-import { choose, click, mount, settle } from './render';
+import { choose, click, mount, settle, type } from './render';
 
 const playerSelect = (host: ParentNode) => host.querySelector('button[aria-haspopup="listbox"]');
 
 beforeEach(() => {
-  for (const key of ['peach.local-player.v1', 'peach.playback-target.v1']) localStorage.removeItem(key);
+  for (const key of ['peach.local-player.v1', 'peach.playback-target.v1', 'peach.client-mount-roots.v1']) localStorage.removeItem(key);
   // 链接调起的播放器按 UA 给；默认用认不出平台的 UA，只列检测到的程序和网络方式。
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (test)');
 });
@@ -167,4 +167,60 @@ it('本机已检测到的播放器不再重复列出链接调起的同名项', a
   expect([...document.querySelectorAll('[role="option"]')].map(node => node.textContent?.trim())).toEqual([
     '系统默认播放器', 'PotPlayer', 'VLC', 'M3U 播放列表', '网络播放地址 / VR',
   ]);
+});
+
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
+const mountInfo = { available: true, root_id: 'root-1', library_name: '电影', location: 'local', server_mount: '/Volumes/NAS/Media', relative_path: '2026/a b.mp4' };
+
+it('远程 Mac 选本机挂载盘：配置映射后拼出本机路径，打开时暂停网页视频、不签发网络链接', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC);
+  const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === '/api/local-players' ? { players: [] } : mountInfo)));
+  vi.stubGlobal('fetch', fetcher);
+  let opened = '';
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { opened = this.href });
+  const video = document.createElement('video');
+  video.id = 'x';
+  const stage = document.createElement('div');
+  stage.id = 'stage';
+  stage.append(video);
+  document.body.append(stage);
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {});
+  const done = vi.fn();
+  const host = await mount(<ExternalPlayback id={21} onOpened={done} />);
+  await settle();
+  await click(playerSelect(host));
+  expect([...document.querySelectorAll('[role="option"]')].map(node => node.textContent?.trim())).toContain('IINA（本机挂载盘）');
+  await choose(playerSelect(host), 'IINA（本机挂载盘）');
+  await settle();
+  expect(fetcher).toHaveBeenLastCalledWith('/api/external-mount-path?id=21', expect.anything());
+  expect(host.querySelector('[data-local-mount-config]')).not.toBeNull();
+  await click(host.querySelector('[aria-label="使用外部播放器打开"]'));
+  expect(done).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('请先配置这个目录的本机挂载路径');
+  await type(host.querySelector('[data-local-mount-config] input'), '/Volumes/MyNAS/Media/');
+  expect(host.textContent).toContain('/Volumes/MyNAS/Media/2026/a b.mp4');
+  await click([...host.querySelectorAll('button')].find(node => node.textContent === '保存映射'));
+  expect(localStorage.getItem('peach.client-mount-roots.v1')).toBe('{"root-1":"/Volumes/MyNAS/Media"}');
+  expect((host.querySelector('[data-local-mount-path-row] input') as HTMLInputElement).value).toBe('/Volumes/MyNAS/Media/2026/a b.mp4');
+  await click(host.querySelector('[aria-label="使用外部播放器打开"]'));
+  expect(opened).toBe(`iina://open?url=${encodeURIComponent('/Volumes/MyNAS/Media/2026/a b.mp4')}`);
+  expect(pause).toHaveBeenCalled();
+  expect(done).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls.map(([url]) => url)).not.toContain('/api/external-playback?id=21');
+  stage.remove();
+});
+
+it('本机已检测到 IINA 时不重复列出挂载盘项；不支持直读的视频给出提示', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ players: [{ id: 'iina', label: 'IINA' }] }))));
+  const host = await mount(<ExternalPlayback id={22} />);
+  await settle();
+  await click(playerSelect(host));
+  expect([...document.querySelectorAll('[role="option"]')].map(node => node.textContent?.trim())).not.toContain('IINA（本机挂载盘）');
+
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url === '/api/local-players' ? { players: [] } : { available: false }))));
+  localStorage.setItem('peach.playback-target.v1', 'mount:iina');
+  const other = await mount(<ExternalPlayback id={23} />);
+  await settle();
+  expect(other.textContent).toContain('这条视频不支持本机挂载盘直读');
 });
